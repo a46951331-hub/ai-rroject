@@ -4,14 +4,12 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from urllib.parse import unquote
 
-# 페이지 기본 설정
 st.set_page_config(
     page_title="서울시 단기 기상예보",
     page_icon="🌤️",
     layout="wide"
 )
 
-# 서울 25개 자치구 기상청 격자 좌표 (nx, ny)
 SEOUL_DISTRICTS = {
     "강남구": (61, 126),
     "강동구": (62, 126),
@@ -40,7 +38,6 @@ SEOUL_DISTRICTS = {
     "중랑구": (62, 128),
 }
 
-# 코드 매핑 딕셔너리
 SKY_MAP = {
     "1": ("☀️", "맑음"),
     "3": ("⛅", "구름많음"),
@@ -61,7 +58,7 @@ TARGET_TIMES = {
     "1800": "🌆 저녁 (18:00)",
 }
 
-def get_latest_base_datetime(now_kst: datetime):
+def get_latest_base_datetime(now_kst):
     base_hours = [2, 5, 8, 11, 14, 17, 20, 23]
     adjusted = now_kst - timedelta(minutes=15)
     for h in reversed(base_hours):
@@ -71,7 +68,7 @@ def get_latest_base_datetime(now_kst: datetime):
     return yesterday.strftime("%Y%m%d"), "2300"
 
 @st.cache_data(ttl=1800)
-def fetch_kma_forecast(nx: int, ny: int, base_date: str, base_time: str):
+def fetch_kma_forecast(nx, ny, base_date, base_time):
     raw_key = st.secrets["kma_api"]
     service_key = unquote(raw_key)
 
@@ -93,7 +90,7 @@ def fetch_kma_forecast(nx: int, ny: int, base_date: str, base_time: str):
 
     header = data.get("response", {}).get("header", {})
     if header.get("resultCode") != "00":
-        raise ValueError(f"기상청 API 오류 [{header.get('resultCode')}]: {header.get('resultMsg')}")
+        raise ValueError(f"API 오류 [{header.get('resultCode')}]: {header.get('resultMsg')}")
 
     items = data["response"]["body"]["items"]["item"]
     parsed = {}
@@ -108,12 +105,11 @@ def fetch_kma_forecast(nx: int, ny: int, base_date: str, base_time: str):
 
     return parsed
 
-def format_weather_status(sky_code: str, pty_code: str):
+def format_weather_status(sky_code, pty_code):
     if pty_code and pty_code != "0":
         return PTY_MAP.get(pty_code, ("🌧️", "강수"))
     return SKY_MAP.get(sky_code, ("🌤️", "정보없음"))
 
-# --- UI 구성 ---
 st.title("🌤️ 서울 전지역 3일 단기 기상예보")
 st.caption("기상청 단기예보 조회서비스 기반 | 아침(06시)·정오(12시)·저녁(18시) 예보")
 
@@ -158,4 +154,34 @@ try:
             st.subheader(header_title)
 
             for time_code, time_label in TARGET_TIMES.items():
-                slot = forecast_data.get((date_str,
+                slot = forecast_data.get((date_str, time_code))
+
+                with st.container(border=True):
+                    st.markdown(f"**{time_label}**")
+
+                    if not slot:
+                        st.caption("해당 시간대 예보 데이터가 없습니다.")
+                        continue
+
+                    tmp = slot.get("TMP", "-")
+                    sky = slot.get("SKY", "")
+                    pty = slot.get("PTY", "0")
+                    pop = slot.get("POP", "-")
+                    reh = slot.get("REH", "-")
+                    wsd = slot.get("WSD", "-")
+
+                    icon, status_text = format_weather_status(sky, pty)
+
+                    m1, m2 = st.columns([1.2, 1])
+                    with m1:
+                        st.markdown(f"### {icon} {tmp}°C")
+                        st.markdown(f"**{status_text}**")
+                    with m2:
+                        st.markdown(
+                            f"☔ 강수확률: **{pop}%**  \n"
+                            f"💧 습도: **{reh}%**  \n"
+                            f"💨 풍속: **{wsd} m/s**"
+                        )
+
+except Exception as e:
+    st.error(f"날씨 정보를 가져오는 중 오류가 발생했습니다.\n\n상세 내용: {e}")
